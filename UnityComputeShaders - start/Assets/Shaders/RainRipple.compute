@@ -1,0 +1,103 @@
+﻿// Each #kernel tells which function to compile; you can have many kernels
+#pragma kernel CSMain
+#pragma kernel Ripples
+#pragma kernel Clear
+
+// 涟漪结构体 - 必须与 C# 端匹配
+struct Ripple
+{
+    float2 origin;      // 涟漪中心
+    float startTime;    // 开始时间
+    float speed;        // 扩散速度
+    float maxRadius;    // 最大半径
+    float thickness;    // 环的厚度
+};
+
+// 缓冲区和纹理
+StructuredBuffer<Ripple> ripplesBuffer;
+RWTexture2D<float4> Result;
+
+// 全局变量
+float4 clearColor;
+float4 rippleColor;
+int texResolution;
+int rippleCount;
+float time;
+
+// 清屏 Kernel
+[numthreads(8, 8, 1)]
+void Clear(uint3 id : SV_DispatchThreadID)
+{
+    Result[id.xy] = clearColor;
+}
+
+// 计算单个涟漪的强度
+float calculateRippleIntensity(float2 pixelPos, Ripple ripple)
+{
+    // 计算距离涟漪中心的距离
+    float dist = distance(pixelPos, ripple.origin);
+    
+    // 计算当前涟漪半径（随时间扩散）
+    float elapsed = time - ripple.startTime;
+    float currentRadius = elapsed * ripple.speed;
+    
+    // 如果涟漪还没开始或已超过最大半径，返回 0
+    if (elapsed < 0 || currentRadius > ripple.maxRadius)
+        return 0;
+    
+    // 计算环形区域
+    float innerRadius = currentRadius - ripple.thickness;
+    float outerRadius = currentRadius + ripple.thickness;
+    
+    // 判断像素是否在环形区域内
+    if (dist >= innerRadius && dist <= outerRadius)
+    {
+        // 计算环内的平滑过渡
+        float distFromRing = abs(dist - currentRadius);
+        float normalizedDist = distFromRing / ripple.thickness;
+        
+        // 使用 smoothstep 创建平滑边缘
+        float intensity = 1.0 - smoothstep(0.0, 1.0, normalizedDist);
+        
+        // 随着半径增大，强度衰减
+        float fadeOut = 1.0 - (currentRadius / ripple.maxRadius);
+        fadeOut = fadeOut * fadeOut;  // 平方使衰减更自然
+        
+        return intensity * fadeOut;
+    }
+    
+    return 0;
+}
+
+// 涟漪绘制 Kernel
+[numthreads(8, 8, 1)]
+void Ripples(uint3 id : SV_DispatchThreadID)
+{
+    float2 pixelPos = float2(id.x, id.y);
+    
+    // 累加所有涟漪的强度
+    float totalIntensity = 0;
+    
+    for (int i = 0; i < rippleCount; i++)
+    {
+        totalIntensity += calculateRippleIntensity(pixelPos, ripplesBuffer[i]);
+    }
+    
+    // 限制最大强度
+    totalIntensity = saturate(totalIntensity);
+    
+    // 混合颜色
+    if (totalIntensity > 0.01)
+    {
+        float4 currentColor = Result[id.xy];
+        Result[id.xy] = lerp(currentColor, rippleColor, totalIntensity);
+    }
+}
+
+[numthreads(8,8,1)]
+void CSMain (uint3 id : SV_DispatchThreadID)
+{
+    // TODO: insert actual code here!
+
+    Result[id.xy] = float4(id.x & id.y, (id.x & 15)/15.0, (id.y & 15)/15.0, 0.0);
+}
