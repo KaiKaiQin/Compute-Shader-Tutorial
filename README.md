@@ -1,2 +1,2 @@
 # UnityComputeShaders
-Resources from my Udemy course
+Just resource of my cs elementry
